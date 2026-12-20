@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1324">
+<title>Snake Rush | Rumman's Arcade</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% -20%,#234364,#0b1324 65%);color:#f4f8fc;display:grid;place-items:center;padding:18px}
+.app{width:min(100%,530px)}
+header{text-align:center;margin-bottom:16px}h1{font-size:clamp(2rem,7vw,3rem);margin:0;letter-spacing:1px}h1 span{color:#74f6bd}
+.subtitle{color:#bfd0df;margin:5px 0 0}
+.panel{padding:16px;border:1px solid #334b63;border-radius:22px;background:#142337;box-shadow:0 20px 60px #0005}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:13px}
+.stat{border-radius:12px;background:#0d1a2b;padding:9px;text-align:center}
+.stat small{display:block;font-weight:600;color:#a7bed2;font-size:12px}.stat strong{display:block;font-size:22px;color:#f3fbff}
+.board-wrap{position:relative;width:100%;aspect-ratio:1;background:#07121f;border:2px solid #3a5267;border-radius:14px;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.overlay{position:absolute;inset:0;background:#07121edb;display:grid;place-items:center;text-align:center;padding:28px}
+.overlay[hidden]{display:none}.overlay h2{font-size:30px;margin:0 0 8px}.overlay p{color:#c4d3df;line-height:1.5}.overlay button{margin-top:7px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.actions button{flex:1}
+button{cursor:pointer;min-height:44px;padding:10px 15px;border:0;border-radius:11px;font:700 15px system-ui;background:#68efaf;color:#062018}button.secondary{background:#2b435a;color:#f2f8fd}button:focus-visible{outline:3px solid #ffe08e;outline-offset:3px}button:disabled{opacity:.5;cursor:auto}
+.dpad{display:grid;grid-template-columns:repeat(3,62px);justify-content:center;gap:6px;margin-top:15px}.dpad button{padding:0;font-size:23px;background:#2c4963;color:white}.dpad .up{grid-column:2}.dpad .left{grid-column:1;grid-row:2}.dpad .down{grid-column:2;grid-row:2}.dpad .right{grid-column:3;grid-row:2}
+.help{text-align:center;color:#b2c7d5;font-size:13px;line-height:1.5;margin:12px 5px}footer{text-align:center;color:#849fb1;font-size:12px;margin-top:15px}
+@media(min-width:720px){.dpad{display:none}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main class="app">
+<header><h1>🐍 <span>Snake Rush</span></h1><p class="subtitle">Eat apples. Grow longer. Beat your best!</p></header>
+<section class="panel" aria-label="Snake game">
+  <div class="stats"><div class="stat"><small>SCORE</small><strong id="score">0</strong></div><div class="stat"><small>BEST</small><strong id="best">0</strong></div><div class="stat"><small>LEVEL</small><strong id="level">1</strong></div></div>
+  <div class="board-wrap"><canvas id="board" width="440" height="440" aria-label="Snake game board"></canvas><div class="overlay" id="overlay"><div><h2 id="overlayTitle">Ready to play?</h2><p id="overlayText">Use arrow keys or WASD. On a phone, swipe the board or use the arrows.</p><button type="button" id="overlayButton">Start Game ▶</button></div></div></div>
+  <div class="actions"><button type="button" id="restart">↻ Restart</button><button type="button" class="secondary" id="pause">⏸ Pause</button></div>
+  <div class="dpad" aria-label="Directional controls"><button type="button" class="up" data-direction="up" aria-label="Up">↑</button><button type="button" class="left" data-direction="left" aria-label="Left">←</button><button type="button" class="down" data-direction="down" aria-label="Down">↓</button><button type="button" class="right" data-direction="right" aria-label="Right">→</button></div>
+  <p class="help">Keyboard: ↑ ↓ ← → or W A S D · Space: pause · Enter: start or restart<br>Each apple earns 10 points. Avoid walls and your tail!</p>
+</section><footer>Made for Rumman's Computer Science portfolio · No dependencies</footer>
+</main>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const levelEl = document.getElementById('level');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlayTitle');
+  const overlayText = document.getElementById('overlayText');
+  const overlayButton = document.getElementById('overlayButton');
+  const pauseButton = document.getElementById('pause');
+  const CELLS = 20, CELL = canvas.width / CELLS;
+  const VECTORS = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+  let snake, food, direction, nextDirection, score, state='ready', timer=null;
+  let best = 0;
+  try { best = Math.max(0, Number(localStorage.getItem('rumman-snake-best')) || 0); } catch (_) {}
+  bestEl.textContent = best;
+
+  function reset() {
+    stopTimer();
+    snake = [{x:9,y:10},{x:8,y:10},{x:7,y:10}];
+    direction = 'right'; nextDirection = 'right'; score = 0;
+    food = placeFood();
+    scoreEl.textContent='0'; levelEl.textContent='1';
+    draw();
+  }
+  function placeFood() {
+    const free=[];
+    for(let y=0;y<CELLS;y++) for(let x=0;x<CELLS;x++)
+      if(!snake.some(p=>p.x===x&&p.y===y)) free.push({x,y});
+    return free.length ? free[Math.floor(Math.random()*free.length)] : null;
+  }
+  function stopTimer(){ if(timer!==null){clearInterval(timer);timer=null;} }
+  function speed(){return Math.max(70,145-Math.floor(score/50)*10);}
+  function setOverlay(title,text,buttonText){
+    overlayTitle.textContent=title; overlayText.textContent=text;
+    overlayButton.textContent=buttonText; overlay.hidden=false;
+  }
+  function start(){
+    if(state==='playing')return;
+    if(state==='ready'||state==='over')reset();
+    state='playing'; overlay.hidden=true; pauseButton.textContent='⏸ Pause';
+    stopTimer();timer=setInterval(tick,speed());
+  }
+  function pause(){
+    if(state==='playing'){
+      state='paused';stopTimer();pauseButton.textContent='▶ Resume';
+      setOverlay('Paused','Take a breath. Your snake will stay right here.','Resume ▶');
+    } else if(state==='paused') start();
+  }
+  function finish(won){
+    state='over';stopTimer();pauseButton.textContent='⏸ Pause';
+    setOverlay(won?'You win! 🎉':'Game over!','Your score: '+score+' points. Give it another try!','Play Again ↻');
+  }
+  function turn(dir){
+    if(!(dir in VECTORS))return;
+    const now=VECTORS[direction],want=VECTORS[dir];
+    if(now.x+want.x===0&&now.y+want.y===0)return;
+    nextDirection=dir;
+    if(state==='ready')start();
+  }
+  function tick(){
+    direction=nextDirection;
+    const vec=VECTORS[direction],head={x:snake[0].x+vec.x,y:snake[0].y+vec.y};
+    const eating = food && head.x===food.x && head.y===food.y;
+    // The tail moves away on non-eating turns, so its old cell is allowed.
+    const body=eating?snake:snake.slice(0,-1);
+    if(head.x<0||head.x>=CELLS||head.y<0||head.y>=CELLS||body.some(p=>p.x===head.x&&p.y===head.y)){
+      finish(false);return;
+    }
+    snake.unshift(head);
+    if(eating){
+      score+=10;scoreEl.textContent=score;
+      const level=1+Math.floor(score/50);levelEl.textContent=level;
+      if(score>best){best=score;bestEl.textContent=best;try{localStorage.setItem('rumman-snake-best',String(best));}catch(_){}}
+      food=placeFood();
+      if(!food){draw();finish(true);return;}
+      stopTimer();timer=setInterval(tick,speed());
+    } else snake.pop();
+    draw();
+  }
+  function draw(){
+    ctx.fillStyle='#07121f';ctx.fillRect(0,0,canvas.width,canvas.height);
+    for(let y=0;y<CELLS;y++)for(let x=0;x<CELLS;x++){
+      if((x+y)%2===0){ctx.fillStyle='#0b1c2a';ctx.fillRect(x*CELL,y*CELL,CELL,CELL);}
+    }
+    if(food){
+      const cx=(food.x+.5)*CELL,cy=(food.y+.5)*CELL;
+      ctx.fillStyle='#ff6378';ctx.beginPath();ctx.arc(cx,cy,CELL*.35,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#98ec95';ctx.fillRect(cx,cy-CELL*.48,3,7);
+    }
+    snake.forEach((p,i)=>{
+      ctx.fillStyle=i===0?'#b3ffd4':'#48dba0';
+      ctx.beginPath();ctx.roundRect(p.x*CELL+2,p.y*CELL+2,CELL-4,CELL-4,6);ctx.fill();
+    });
+    const h=snake[0],v=VECTORS[direction];
+    ctx.fillStyle='#14372f';
+    const eyes=v.x!==0?[[.62,.32],[.62,.68]]:[[.32,.62],[.68,.62]];
+    eyes.forEach(([ex,ey])=>{ctx.beginPath();ctx.arc((h.x+ex)*CELL,(h.y+ey)*CELL,2.4,0,Math.PI*2);ctx.fill();});
+  }
+  document.addEventListener('keydown',e=>{
+    const keys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',w:'up',s:'down',a:'left',d:'right'};
+    const dir=keys[e.key]||keys[e.key.toLowerCase()];
+    if(dir){e.preventDefault();turn(dir);}
+    else if(e.code==='Space'){e.preventDefault();pause();}
+    else if(e.key==='Enter'&&(state==='ready'||state==='over'||state==='paused'))start();
+  });
+  document.querySelectorAll('[data-direction]').forEach(b=>b.addEventListener('click',()=>turn(b.dataset.direction)));
+  document.getElementById('restart').addEventListener('click',()=>{reset();state='ready';start();});
+  pauseButton.addEventListener('click',pause);
+  overlayButton.addEventListener('click',start);
+  let touchStart=null;
+  canvas.addEventListener('touchstart',e=>{if(e.touches.length===1)touchStart={x:e.touches[0].clientX,y:e.touches[0].clientY};},{passive:true});
+  canvas.addEventListener('touchend',e=>{
+    if(!touchStart||!e.changedTouches.length)return;
+    const dx=e.changedTouches[0].clientX-touchStart.x,dy=e.changedTouches[0].clientY-touchStart.y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))>18)turn(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'));
+    touchStart=null;
+  },{passive:true});
+  reset();
+  setOverlay('Ready to play?','Use arrow keys or WASD. On a phone, swipe the board or use the arrows.','Start Game ▶');
+})();
+</script>
+</body>
+</html>
